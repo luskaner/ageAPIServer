@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/luskaner/ageAPIServer/internal/logger"
 	"github.com/luskaner/ageAPIServer/internal/models"
@@ -53,12 +54,35 @@ func DownloadFile(deps shared.Deps) http.HandlerFunc {
 			return
 		}
 		defer func() { _ = rc.Close() }()
-		if r.PathValue("hash") != cf.MD5 {
+		if !matchesFileKey(r.PathValue("hash"), cf) {
 			shared.WriteError(w, http.StatusNotFound, shared.CodeNotFound, "not found")
 			return
 		}
 		respondDownload(w, cf, rc)
 	}
+}
+
+// matchesFileKey reports whether key names the current payload. Savegame
+// downloads use the full MD5 from filePath. The AoE2 DE custom-scenario
+// transfer requests <digest prefix><file name> instead, so accept that form
+// too. The prefix still has to match the current digest, which keeps stale
+// metadata from downloading a replacement uploaded under the same match id.
+func matchesFileKey(key string, cf *models.CustomFile) bool {
+	if key == cf.MD5 {
+		return true
+	}
+	// The router lowercases the request path before the mux sees it, so the
+	// file name in key arrives in lowercase.
+	lowerKey := strings.ToLower(key)
+	for _, name := range []string{cf.OriginalFilename, cf.Filename} {
+		if name == "" {
+			continue
+		}
+		if prefix, ok := strings.CutSuffix(lowerKey, strings.ToLower(name)); ok && prefix != "" && strings.HasPrefix(cf.MD5, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func openFile(w http.ResponseWriter, r *http.Request, deps shared.Deps) (*models.CustomFile, io.ReadCloser, bool) {

@@ -240,6 +240,61 @@ func TestMatchContentUploadAndDownload(t *testing.T) {
 	}
 }
 
+// TestMatchContentDownloadTruncatedDigest pins the AoE2 DE custom-scenario
+// request: <first digits of the MD5><file name> instead of the full digest
+// URL of filePath. A wrong prefix is still rejected.
+func TestMatchContentDownloadTruncatedDigest(t *testing.T) {
+	server := newMatchContentServer(t, 0)
+	handler := server.Handler()
+	content := []byte("AOE2 custom scenario bytes")
+	const original = "My Scenario!.aoe2scenario"
+	const sanitized = "MyScenario.aoe2scenario"
+
+	body, contentType := buildMatchUpload(t, original, content, "77", true, true)
+	recorder := doMatchRequest(handler, http.MethodPost, "/api/MatchContent/", body,
+		map[string]string{"Content-Type": contentType})
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("upload code = %d body=%q", recorder.Code, recorder.Body.String())
+	}
+	manifest := doMatchRequest(handler, http.MethodGet, "/api/MatchContent/77", nil, nil)
+	var parsed matchManifest
+	if err := json.Unmarshal(manifest.Body.Bytes(), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	digest := parsed.Files[0].Path[strings.LastIndex(parsed.Files[0].Path, "/")+1:]
+	prefix := digest[:13]
+
+	for name, key := range map[string]string{
+		"original name":  prefix + original,
+		"sanitized name": prefix + sanitized,
+	} {
+		t.Run(name, func(t *testing.T) {
+			result := doMatchRequest(handler, http.MethodGet,
+				"/api/MatchContent/77/file/"+url.PathEscape(key), nil, nil)
+			if result.Code != http.StatusOK {
+				t.Fatalf("status = %d body=%q", result.Code, result.Body.String())
+			}
+			if !bytes.Equal(result.Body.Bytes(), content) {
+				t.Fatalf("downloaded %q want %q", result.Body.Bytes(), content)
+			}
+		})
+	}
+
+	for name, key := range map[string]string{
+		"wrong prefix": "0000000000000" + original,
+		"no file name": prefix,
+		"other name":   prefix + "other.aoe2scenario",
+	} {
+		t.Run(name, func(t *testing.T) {
+			result := doMatchRequest(handler, http.MethodGet,
+				"/api/MatchContent/77/file/"+url.PathEscape(key), nil, nil)
+			if result.Code != http.StatusNotFound {
+				t.Fatalf("status = %d want 404", result.Code)
+			}
+		})
+	}
+}
+
 func TestMatchContentUploadInvalid(t *testing.T) {
 	server := newMatchContentServer(t, 0)
 	handler := server.Handler()
