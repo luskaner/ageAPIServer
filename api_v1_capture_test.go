@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/luskaner/ageAPIServer/internal/models"
 )
@@ -227,7 +228,7 @@ func TestCreateMatchesTheLegacyCapture(t *testing.T) {
 	if detail.VerifiedVersion == nil || *detail.VerifiedVersion != "" {
 		t.Fatalf("verifiedVersion = %v, want empty", detail.VerifiedVersion)
 	}
-	if !strings.HasPrefix(detail.ChangeList, `<h4 class="mod-update-date">11/`) ||
+	if !strings.HasPrefix(detail.ChangeList, `<h4 class="mod-update-date">`+time.Now().Format("01/")) ||
 		!strings.HasSuffix(detail.ChangeList, `<p>changelog</p>`) {
 		t.Fatalf("changeList = %q", detail.ChangeList)
 	}
